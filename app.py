@@ -67,6 +67,74 @@ st.set_page_config(
 
 
 # ---------------------------------------------------------
+# Shareable scenarios (URL query parameters)
+# ---------------------------------------------------------
+
+MODE_LABELS = {
+    "illustrative": "Illustrative Mode",
+    "research": "Literature-Calibrated Research Mode",
+}
+MODE_CODES = {v: k for k, v in MODE_LABELS.items()}
+
+# session_state key -> (query-param name, type, min, max, default)
+SCENARIO_FIELDS = {
+    "beta": ("beta", float, 0.0, 1.0, 0.95),
+    "horizon": ("T", int, 0, 10, 4),
+    "lam_custom": ("lam", float, 0.0, 1.0, 0.50),
+    "y_support": ("ys", float, 0.0, 100.0, 55.0),
+    "e_support": ("es", float, 0.0, 100.0, 55.0),
+    "delta": ("delta", float, 0.0, 0.5, 0.0),
+    "seed": ("seed", int, 0, 2**31 - 1, 42),
+}
+
+
+def _parse_qp(raw, kind, lo, hi):
+    try:
+        val = kind(float(raw)) if kind is int else kind(raw)
+    except (TypeError, ValueError):
+        return None
+    return min(max(val, lo), hi)
+
+
+def init_state_from_query_params():
+    """Seed widget state from the URL once per session (invalid values ignored)."""
+    if "_qp_loaded" in st.session_state:
+        return
+    qp = st.query_params
+    st.session_state["mode"] = MODE_LABELS.get(
+        qp.get("mode", ""), "Illustrative Mode"
+    )
+    st.session_state["scenario"] = "Custom λ"
+    for key, (name, kind, lo, hi, default) in SCENARIO_FIELDS.items():
+        parsed = _parse_qp(qp.get(name), kind, lo, hi) if name in qp else None
+        st.session_state[key] = default if parsed is None else parsed
+    st.session_state["_qp_loaded"] = True
+
+
+init_state_from_query_params()
+# Keep values of widgets that are not rendered on every run (e.g. Δ and the
+# seed exist only in Research Mode) so they survive mode switches.
+for _key in ("scenario", *SCENARIO_FIELDS):
+    if _key in st.session_state:
+        st.session_state[_key] = st.session_state[_key]
+
+
+def write_scenario_to_url(mode_label, lam_value):
+    params = {
+        "mode": MODE_CODES[mode_label],
+        "beta": f"{st.session_state['beta']:.2f}",
+        "T": str(int(st.session_state["horizon"])),
+        "lam": f"{lam_value:.2f}",
+        "ys": f"{st.session_state['y_support']:.0f}",
+        "es": f"{st.session_state['e_support']:.0f}",
+        "delta": f"{st.session_state['delta']:.2f}",
+        "seed": str(int(st.session_state["seed"])),
+    }
+    st.query_params.from_dict(params)
+    return params
+
+
+# ---------------------------------------------------------
 # Utilities
 # ---------------------------------------------------------
 
@@ -203,6 +271,7 @@ def org_scenario_ui():
             "Intermediate internalization scenario",
             "High-internalization durable-organization scenario",
         ],
+        key="scenario",
         help=(
             "These λ presets are analytical scenarios, not empirical "
             "estimates of real organization types."
@@ -212,7 +281,7 @@ def org_scenario_ui():
     if scenario == "Custom λ":
         lam = st.sidebar.slider(
             "λ — organizational internalization",
-            0.0, 1.0, 0.50, 0.01,
+            0.0, 1.0, step=0.01, key="lam_custom",
         )
     elif scenario == "Short-horizon candidate-centered scenario":
         lam = 0.15
@@ -375,6 +444,7 @@ mode = st.radio(
         "Illustrative Mode",
         "Literature-Calibrated Research Mode",
     ],
+    key="mode",
     horizontal=True,
     help=(
         "Illustrative Mode allows unrestricted scenario exploration. "
@@ -429,12 +499,12 @@ st.sidebar.header("Global model settings")
 
 beta = st.sidebar.slider(
     "β — discount factor",
-    0.0, 1.0, 0.95, 0.01,
+    0.0, 1.0, step=0.01, key="beta",
 )
 
 horizon = st.sidebar.slider(
     "T — future elections",
-    0, 10, 4, 1,
+    0, 10, step=1, key="horizon",
 )
 
 scenario_name, lam = org_scenario_ui()
@@ -458,7 +528,7 @@ if mode == "Illustrative Mode":
     )
     y_support = st.sidebar.slider(
         "Young support probability (%)",
-        0.0, 100.0, 55.0, 1.0,
+        0.0, 100.0, step=1.0, key="y_support",
     )
     y_persistence = st.sidebar.slider(
         "Young persistence ρ (%)",
@@ -480,7 +550,7 @@ if mode == "Illustrative Mode":
     )
     e_support = st.sidebar.slider(
         "Established support probability (%)",
-        0.0, 100.0, 55.0, 1.0,
+        0.0, 100.0, step=1.0, key="e_support",
     )
     e_persistence = st.sidebar.slider(
         "Established persistence ρ (%)",
@@ -492,12 +562,12 @@ else:
 
     y_support = st.sidebar.slider(
         "Youth-profile support probability (%)",
-        0.0, 100.0, 55.0, 1.0,
+        0.0, 100.0, step=1.0, key="y_support",
         help="Scenario variable; not estimated by the cited GOTV studies.",
     )
     e_support = st.sidebar.slider(
         "General-benchmark support probability (%)",
-        0.0, 100.0, 55.0, 1.0,
+        0.0, 100.0, step=1.0, key="e_support",
         help="Scenario variable; not estimated by the cited GOTV studies.",
     )
 
@@ -525,7 +595,7 @@ else:
     st.sidebar.subheader("Youth persistence premium")
     delta = st.sidebar.slider(
         "Δ — youth persistence premium (SCENARIO VARIABLE)",
-        0.0, 0.5, 0.0, 0.01,
+        0.0, 0.5, step=0.01, key="delta",
         help=(
             "SCENARIO VARIABLE, not an empirical estimate. Sets "
             "ρ_Y = min(ρ_E + Δ, 0.99). Δ = 0 means young and established "
@@ -870,8 +940,8 @@ with tabs[3]:
         seed = st.number_input(
             "Random seed",
             min_value=0,
-            value=42,
             step=1,
+            key="seed",
         )
 
         with st.spinner("Running Monte Carlo simulations..."):
@@ -1433,3 +1503,18 @@ analysis**. It is not built to identify, rank, persuade, or target
 individual voters.
 """
     )
+
+
+# ---------------------------------------------------------
+# Shareable scenario link
+# ---------------------------------------------------------
+
+_shared = write_scenario_to_url(mode, lam)
+st.sidebar.divider()
+st.sidebar.subheader("🔗 Copy link to this scenario")
+st.sidebar.caption(
+    "Your browser's address bar now encodes the main settings (mode, β, T, "
+    "λ, supports, Δ, seed). Copy the URL to share or cite this exact "
+    "scenario. Other inputs use their defaults when the link is opened."
+)
+st.sidebar.code("?" + "&".join(f"{k}={v}" for k, v in _shared.items()), language=None)
