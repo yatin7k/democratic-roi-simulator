@@ -23,7 +23,10 @@ from research import (
     load_parameters,
     source_for_parameter,
     context_sources_for_parameter,
-    research_mc_specs,
+    research_mc_specs_adjusted,
+    cpi_adjustment_status,
+    cpi_factor,
+    load_cpi,
 )
 from simulation import (
     run_monte_carlo,
@@ -39,7 +42,7 @@ DELTA_GRID = tuple(float(x) for x in np.linspace(0.0, 0.5, 21))
 @st.cache_data(show_spinner=False)
 def cached_delta_sweep(
     young_support, general_support, beta, horizon, lam, n, seed,
-    deltas=DELTA_GRID,
+    cost_year=None, deltas=DELTA_GRID,
 ):
     return delta_sweep(
         deltas,
@@ -51,7 +54,7 @@ def cached_delta_sweep(
         lambda_internalization=lam,
         n=n,
         seed=seed,
-        **research_mc_specs(),
+        **research_mc_specs_adjusted(cost_year),
     )
 
 
@@ -398,6 +401,23 @@ else:
         "It is still exploratory: the two profiles come from different studies "
         "and are NOT a clean causal age comparison."
     )
+    st.warning(
+        """
+**Cost-calibration caution.** The two cost inputs come from different
+studies, years and cost definitions. The youth cost is derived from a
+cost *per additional vote* in a 2006 practitioner synthesis (dollar year
+not yet verified), multiplied by the youth turnout effect. The general
+benchmark cost is an approximate cost *per contact* from the 1998 New Haven
+experiment. These are not like-for-like.
+
+As calibrated, **young voters are the cheaper current investment**
+(median ≈ \$1.06 vs. \$1.50 per contact) and win on current-election ROI in
+most Monte Carlo runs. So **H1 (campaigns under-invest in young voters) is
+not supported by these cost inputs alone.** Any intertemporal reversal here
+depends on the scenario variable Δ and on the minority of draws in which
+established voters win on current ROI.
+"""
+    )
 
 
 # ---------------------------------------------------------
@@ -418,6 +438,7 @@ horizon = st.sidebar.slider(
 
 scenario_name, lam = org_scenario_ui()
 delta = 0.0  # youth persistence premium; set in Research Mode
+cost_year = None  # common dollar year for costs; set in Research Mode
 
 st.sidebar.divider()
 
@@ -521,6 +542,38 @@ else:
     ) / 2
     e_persistence = 100 * persistence_mid
     y_persistence = 100 * youth_persistence(persistence_mid, delta)
+
+    st.sidebar.divider()
+    st.sidebar.subheader("Cost comparability")
+    cpi_years = load_cpi()["year"].astype(int).tolist()
+    target_default = max(cpi_years)
+    cpi_ready, cpi_problems = cpi_adjustment_status(target_default)
+    adjust_costs = st.sidebar.toggle(
+        "Adjust costs to a common dollar year",
+        value=False,
+        disabled=not cpi_ready,
+        help=(
+            "Rescales both cost inputs by official BLS CPI-U annual averages "
+            "(data/cpi.csv). Only available once every cost input has a "
+            "verified dollar year. CPI adjustment does not fix the different "
+            "cost definitions."
+        ),
+    )
+    if not cpi_ready:
+        st.sidebar.caption(
+            "Disabled: " + " ".join(cpi_problems)
+            + " Fill in a verified `dollar_year` in data/parameters.csv to "
+            "enable it."
+        )
+    elif adjust_costs:
+        cost_year = st.sidebar.selectbox(
+            "Target dollar year", cpi_years[::-1], index=0
+        )
+        y_cost *= cpi_factor(
+            "youth_canvass_cost_per_additional_vote", cost_year
+        )
+        e_cost *= cpi_factor("general_canvass_contact_cost", cost_year)
+        st.sidebar.caption(f"Costs shown in {cost_year} dollars (CPI-U).")
 
     st.sidebar.caption(
         "Point display uses literature midpoints/means. Monte Carlo "
@@ -729,6 +782,24 @@ with tabs[1]:
         )
         st.dataframe(inputs, hide_index=True, use_container_width=True)
 
+        st.subheader("Cost and effect definitions (comparability check)")
+        basis = load_parameters()[
+            ["parameter_id", "display_name", "source_id",
+             "dollar_year", "cost_definition"]
+        ]
+        basis = basis[basis["cost_definition"].astype(str) != "n/a"]
+        st.dataframe(basis, hide_index=True, use_container_width=True)
+        st.caption(
+            "'TODO: verify' marks fields not yet confirmed from the source "
+            "itself. The youth cost is per additional vote (converted to per "
+            "contact using the youth effect); the general cost is per contact. "
+            + (
+                f"Costs above are in {cost_year} dollars (CPI-U)."
+                if cost_year is not None
+                else "Costs above are unadjusted, in each study's own dollars."
+            )
+        )
+
         st.subheader("Parameter source audit")
         render_source_expander("youth_canvass_effect")
         render_source_expander("youth_canvass_cost_per_additional_vote")
@@ -806,7 +877,7 @@ with tabs[3]:
             mc = run_monte_carlo(
                 young_cost_mode="cpv_derived",
                 persistence_premium=delta,
-                **research_mc_specs(),
+                **research_mc_specs_adjusted(cost_year),
                 young_support=y_support / 100.0,
                 general_support=e_support / 100.0,
                 beta=beta,
@@ -947,7 +1018,7 @@ with tabs[3]:
             sweep = cached_delta_sweep(
                 y_support / 100.0, e_support / 100.0,
                 float(beta), int(horizon), float(lam),
-                sweep_n, int(seed),
+                sweep_n, int(seed), cost_year,
             )
         appear = first_appearance(sweep, "lambda_crossing_rate")
         if appear is None:
