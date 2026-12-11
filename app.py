@@ -846,7 +846,7 @@ with tabs[0]:
     )
     st.dataframe(
         summary_df,
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
@@ -901,7 +901,7 @@ with tabs[1]:
             ],
         }
     )
-    st.dataframe(reversal_df, hide_index=True, use_container_width=True)
+    st.dataframe(reversal_df, hide_index=True, width="stretch")
     render_reversal_explanations()
 
     if mode == "Literature-Calibrated Research Mode":
@@ -928,7 +928,7 @@ with tabs[1]:
                 ],
             }
         )
-        st.dataframe(inputs, hide_index=True, use_container_width=True)
+        st.dataframe(inputs, hide_index=True, width="stretch")
 
         st.subheader("Cost and effect definitions (comparability check)")
         basis = load_parameters()[
@@ -936,7 +936,7 @@ with tabs[1]:
              "dollar_year", "cost_definition"]
         ]
         basis = basis[basis["cost_definition"].astype(str) != "n/a"]
-        st.dataframe(basis, hide_index=True, use_container_width=True)
+        st.dataframe(basis, hide_index=True, width="stretch")
         st.caption(
             "'TODO: verify' marks fields not yet confirmed from the source "
             "itself. The youth cost is per additional vote (converted to per "
@@ -1102,7 +1102,7 @@ with tabs[3]:
             ax.set_xlabel("λ*")
             ax.set_ylabel("Simulation count")
             ax.set_title("Monte Carlo Distribution of Organizational Crossover λ*")
-            st.pyplot(fig, use_container_width=True)
+            st.pyplot(fig, width="stretch")
         else:
             st.caption(
                 "No λ* values to plot: no run has a crossover inside [0,1]. "
@@ -1151,7 +1151,7 @@ with tabs[3]:
 
         st.dataframe(
             gap_df.describe(percentiles=[0.1, 0.5, 0.9]).T,
-            use_container_width=True,
+            width="stretch",
         )
 
         st.subheader("How the youth persistence premium Δ changes the picture")
@@ -1259,7 +1259,7 @@ with tabs[4]:
         ticks=[0, 1],
         label="0 = General benchmark preferred; 1 = Youth preferred",
     )
-    st.pyplot(fig, use_container_width=True)
+    st.pyplot(fig, width="stretch")
 
     st.markdown(
         """
@@ -1347,7 +1347,7 @@ differences causally to age.
                 st.markdown(f"**URL:** {s['url']}")
 
     st.subheader("Full source table")
-    st.dataframe(sources, use_container_width=True, hide_index=True)
+    st.dataframe(sources, width="stretch", hide_index=True)
 
 
 # ---------------------------------------------------------
