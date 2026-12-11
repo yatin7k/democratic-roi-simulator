@@ -256,23 +256,21 @@ def summarize_mc(results: pd.DataFrame) -> Dict[str, float]:
     return summary
 
 
-def lambda_probability_curve(
+def youth_preferred_probability(
     results: pd.DataFrame,
-    lambdas: np.ndarray,
+    lambdas: Iterable[float],
 ) -> pd.DataFrame:
     """
-    Reconstruct each simulation's organization ROI line from λ=0 values
-    and λ=1 values implied by the stored parameters, then compute
-    P(young ROI > general ROI) at each λ.
+    P(young organizational ROI > general organizational ROI) at each λ,
+    rebuilt from the stored per-run affine components (intercept + λ*slope).
     """
-    # We need components; infer them by recomputing from stored draws.
-    # This function is intentionally self-contained.
-    rows = []
-    for lam in lambdas:
-        # Approximate using current ROI and lambda_star sign logic is unsafe,
-        # so this curve should be computed externally if needed.
-        rows.append({"lambda": lam, "probability": np.nan})
-    return pd.DataFrame(rows)
+    y_i = results["young_org_intercept"].to_numpy()
+    y_s = results["young_org_slope"].to_numpy()
+    e_i = results["general_org_intercept"].to_numpy()
+    e_s = results["general_org_slope"].to_numpy()
+    lams = np.asarray(list(lambdas), dtype=float)
+    probs = [float(np.mean((y_i + lam * y_s) > (e_i + lam * e_s))) for lam in lams]
+    return pd.DataFrame({"lambda": lams, "probability": probs})
 
 
 def delta_sweep(

@@ -33,6 +33,7 @@ from simulation import (
     summarize_mc,
     delta_sweep,
     first_appearance,
+    youth_preferred_probability,
 )
 
 
@@ -957,25 +958,12 @@ with tabs[3]:
 
         st.subheader("Probability Youth Profile Has Higher Organizational ROI Across λ")
 
-        lambda_curve = np.linspace(0.0, 1.0, 101)
-        probability_curve = []
-
-        y_i = mc["young_org_intercept"].to_numpy()
-        y_s = mc["young_org_slope"].to_numpy()
-        e_i = mc["general_org_intercept"].to_numpy()
-        e_s = mc["general_org_slope"].to_numpy()
-
-        for lval in lambda_curve:
-            prob = np.mean(
-                (y_i + lval * y_s) >
-                (e_i + lval * e_s)
-            )
-            probability_curve.append(prob)
-
-        probability_df = pd.DataFrame(
-            {
-                "λ": lambda_curve,
-                "P(Youth profile has higher organizational ROI)": probability_curve,
+        probability_df = youth_preferred_probability(
+            mc, np.linspace(0.0, 1.0, 101)
+        ).rename(
+            columns={
+                "lambda": "λ",
+                "probability": "P(Youth profile has higher organizational ROI)",
             }
         ).set_index("λ")
 
