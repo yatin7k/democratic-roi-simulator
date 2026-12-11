@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Dict
+from typing import Optional, Dict, Iterable
 import numpy as np
 import pandas as pd
 
-from model import VoterGroup
+from model import VoterGroup, DEFAULT_PERSISTENCE_CAP
 
 
 @dataclass(frozen=True)
@@ -95,6 +95,8 @@ def run_monte_carlo(
     lambda_internalization: float,
     n: int = 10000,
     seed: int = 42,
+    persistence_premium: float = 0.0,
+    persistence_cap: float = DEFAULT_PERSISTENCE_CAP,
 ) -> pd.DataFrame:
     """
     Literature-calibrated exploratory Monte Carlo.
@@ -104,10 +106,14 @@ def run_monte_carlo(
       - "cpv_derived": young_cost_spec is cost/additional-vote and
                        cost/contact = effect * cost/additional-vote
 
-    Persistence draws use the SAME literature-based distribution for both
-    profiles by default because Version 2 does not claim a verified
-    age-specific persistence differential.
+    Persistence (Version 3): rho_E is drawn from persistence_spec and
+        rho_Y = min(rho_E + persistence_premium, persistence_cap).
+    persistence_premium (Delta) is a SCENARIO VARIABLE, not an empirical
+    estimate. With Delta = 0 both groups share the same draw (the Version 2
+    behavior), so the time horizon and lambda cannot flip any ranking.
     """
+    if persistence_premium < 0:
+        raise ValueError("persistence_premium must be >= 0")
     rng = np.random.default_rng(seed)
 
     y_effect = sample(young_effect_spec, n, rng)
@@ -121,11 +127,12 @@ def run_monte_carlo(
 
     e_cost = sample(general_cost_spec, n, rng)
 
-    # Same evidence band, independent uncertainty draws.
-    common_persistence = sample(persistence_spec, n, rng)
-
-    y_persistence = common_persistence
-    e_persistence = common_persistence
+    # rho_E from the evidence band; rho_Y adds the scenario premium Delta.
+    # (Draw order is unchanged from Version 2 so Delta = 0 reproduces it.)
+    e_persistence = sample(persistence_spec, n, rng)
+    y_persistence = np.minimum(
+        e_persistence + persistence_premium, persistence_cap
+    )
 
     y_support = np.full(n, young_support)
     e_support = np.full(n, general_support)
@@ -242,3 +249,35 @@ def lambda_probability_curve(
         # so this curve should be computed externally if needed.
         rows.append({"lambda": lam, "probability": np.nan})
     return pd.DataFrame(rows)
+
+
+def delta_sweep(
+    deltas: Iterable[float],
+    **mc_kwargs,
+) -> pd.DataFrame:
+    """
+    Re-run the Monte Carlo at each youth persistence premium Delta.
+
+    Every Delta uses the same seed (common random numbers), so differences
+    across Delta come from Delta alone, not from fresh sampling noise.
+    mc_kwargs are passed to run_monte_carlo (except persistence_premium).
+    """
+    mc_kwargs = dict(mc_kwargs)
+    mc_kwargs.pop("persistence_premium", None)
+    rows = []
+    for d in deltas:
+        results = run_monte_carlo(persistence_premium=float(d), **mc_kwargs)
+        row = summarize_mc(results)
+        row["delta"] = float(d)
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def first_appearance(
+    sweep: pd.DataFrame,
+    column: str = "lambda_crossing_rate",
+    min_rate: float = 0.0,
+) -> Optional[float]:
+    """Smallest Delta in the sweep whose rate in `column` exceeds min_rate."""
+    hits = sweep.loc[sweep[column] > min_rate, "delta"]
+    return None if hits.empty else float(hits.min())

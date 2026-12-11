@@ -33,9 +33,39 @@ def _validate_common(beta: float, horizon: int) -> None:
         raise ValueError("horizon must be >= 0")
 
 
+DEFAULT_PERSISTENCE_CAP = 0.99
+
+
+def youth_persistence(
+    rho_established: float,
+    premium: float = 0.0,
+    cap: float = DEFAULT_PERSISTENCE_CAP,
+) -> float:
+    """
+    Version 3 group-specific persistence rule:
+        rho_Y = min(rho_E + Delta, cap)
+
+    Delta (the "youth persistence premium") is a SCENARIO VARIABLE, not an
+    empirical estimate.
+    """
+    if premium < 0:
+        raise ValueError("persistence premium must be >= 0")
+    return min(rho_established + premium, cap)
+
+
+def persistence_sum(rho: float, beta: float, horizon: int) -> float:
+    """
+    K_g = sum_{t=1}^{T} (beta * rho_g)^t, the discounted downstream multiplier.
+    S_g = 1 + K_g is the full (current + future) multiplier.
+    """
+    _validate_common(beta, horizon)
+    x = beta * rho
+    return sum(x ** t for t in range(1, horizon + 1))
+
+
 def downstream_effect(group: VoterGroup, t: int) -> float:
     """
-    Version 2 persistence structure:
+    Persistence structure (Versions 2-3):
         p_(g,t) = m_g * rho_g^t
 
     rho is best interpreted as a modeling persistence multiplier.

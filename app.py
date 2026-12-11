@@ -14,13 +14,43 @@ from model import (
     compare_groups,
     exact_lambda_threshold,
     roi_curve,
+    youth_persistence,
 )
-from research import load_sources, load_parameters, source_for_parameter
+from research import (
+    load_sources,
+    load_parameters,
+    source_for_parameter,
+    context_sources_for_parameter,
+    research_mc_specs,
+)
 from simulation import (
-    DistributionSpec,
     run_monte_carlo,
     summarize_mc,
+    delta_sweep,
+    first_appearance,
 )
+
+
+DELTA_GRID = tuple(float(x) for x in np.linspace(0.0, 0.5, 21))
+
+
+@st.cache_data(show_spinner=False)
+def cached_delta_sweep(
+    young_support, general_support, beta, horizon, lam, n, seed,
+    deltas=DELTA_GRID,
+):
+    return delta_sweep(
+        deltas,
+        young_cost_mode="cpv_derived",
+        young_support=young_support,
+        general_support=general_support,
+        beta=beta,
+        horizon=horizon,
+        lambda_internalization=lam,
+        n=n,
+        seed=seed,
+        **research_mc_specs(),
+    )
 
 
 st.set_page_config(
@@ -41,23 +71,6 @@ def make_group(name, cost, effect_pct, support_pct, persistence_pct):
         mobilization_effect=float(effect_pct) / 100.0,
         support_probability=float(support_pct) / 100.0,
         persistence=float(persistence_pct) / 100.0,
-    )
-
-
-def dist_from_row(row: dict) -> DistributionSpec:
-    def val(key):
-        x = row.get(key)
-        if pd.isna(x):
-            return None
-        return float(x)
-
-    return DistributionSpec(
-        distribution=str(row["distribution"]),
-        low=float(row["low"]),
-        high=float(row["high"]),
-        mean=val("mean"),
-        sd=val("sd"),
-        mode=val("mode"),
     )
 
 
@@ -93,6 +106,24 @@ def render_source_expander(parameter_id: str):
         if source_limitation is not None and str(source_limitation) != "nan":
             st.markdown(f"**Study limitation:** {source_limitation}")
         st.markdown(f"**URL:** {row['url']}")
+
+
+def render_context_sources(parameter_id: str):
+    ctx = context_sources_for_parameter(parameter_id)
+    if ctx.empty:
+        return
+    param = load_parameters().set_index("parameter_id").loc[parameter_id]
+    with st.expander(
+        f"Context sources (not calibration) — {param['display_name']}"
+    ):
+        st.markdown(f"**Model use:** {param['model_use']}")
+        st.markdown(f"**Limitation:** {param['limitation']}")
+        for _, s in ctx.iterrows():
+            st.markdown(
+                f"- **{s['source_id']}** — {s['citation']}  \n"
+                f"  *Key result:* {s['key_result']}  \n"
+                f"  *Limitation:* {s['limitation']}"
+            )
 
 
 def org_scenario_ui():
@@ -322,6 +353,7 @@ horizon = st.sidebar.slider(
 )
 
 scenario_name, lam = org_scenario_ui()
+delta = 0.0  # youth persistence premium; set in Research Mode
 
 st.sidebar.divider()
 
@@ -403,11 +435,28 @@ else:
     e_effect = 100 * float(e_eff_row["mean"])
     e_cost = float(e_cost_row["mean"])
 
+    st.sidebar.divider()
+    st.sidebar.subheader("Youth persistence premium")
+    delta = st.sidebar.slider(
+        "Δ — youth persistence premium (SCENARIO VARIABLE)",
+        0.0, 0.5, 0.0, 0.01,
+        help=(
+            "SCENARIO VARIABLE, not an empirical estimate. Sets "
+            "ρ_Y = min(ρ_E + Δ, 0.99). Δ = 0 means young and established "
+            "voters have the same persistence, in which case the time "
+            "horizon and λ can never change which group ranks first."
+        ),
+    )
+    st.sidebar.caption(
+        "Δ is a **scenario variable**, not an estimate. No cited study "
+        "reports a youth-minus-established persistence gap in these units."
+    )
+
     persistence_mid = (
         float(pers_row["low"]) + float(pers_row["high"])
     ) / 2
-    y_persistence = 100 * persistence_mid
     e_persistence = 100 * persistence_mid
+    y_persistence = 100 * youth_persistence(persistence_mid, delta)
 
     st.sidebar.caption(
         "Point display uses literature midpoints/means. Monte Carlo "
@@ -557,14 +606,18 @@ with tabs[1]:
                     "Youth derived cost/contact",
                     "General effect",
                     "General contact cost",
-                    "Persistence multiplier (both)",
+                    "Established persistence ρ_E (evidence-band midpoint)",
+                    "Youth persistence ρ_Y = min(ρ_E + Δ, 0.99)",
+                    "Δ — youth persistence premium (scenario)",
                 ],
                 "Value": [
                     f"{y_effect:.2f} percentage points",
                     f"${y_cost:.2f}",
                     f"{e_effect:.2f} percentage points",
                     f"${e_cost:.2f}",
+                    f"{e_persistence:.2f}%",
                     f"{y_persistence:.2f}%",
+                    f"{delta:.2f}",
                 ],
             }
         )
@@ -576,6 +629,7 @@ with tabs[1]:
         render_source_expander("general_canvass_effect")
         render_source_expander("general_canvass_contact_cost")
         render_source_expander("habit_multiplier")
+        render_context_sources("youth_persistence_premium")
 
 
 # ---------------------------------------------------------
@@ -640,32 +694,11 @@ with tabs[3]:
             step=1,
         )
 
-        y_eff = dist_from_row(
-            research_parameter("youth_canvass_effect")
-        )
-        y_cpv = dist_from_row(
-            research_parameter(
-                "youth_canvass_cost_per_additional_vote"
-            )
-        )
-        e_eff = dist_from_row(
-            research_parameter("general_canvass_effect")
-        )
-        e_cost_spec = dist_from_row(
-            research_parameter("general_canvass_contact_cost")
-        )
-        persistence_spec = dist_from_row(
-            research_parameter("habit_multiplier")
-        )
-
         with st.spinner("Running Monte Carlo simulations..."):
             mc = run_monte_carlo(
-                young_effect_spec=y_eff,
                 young_cost_mode="cpv_derived",
-                young_cost_spec=y_cpv,
-                general_effect_spec=e_eff,
-                general_cost_spec=e_cost_spec,
-                persistence_spec=persistence_spec,
+                persistence_premium=delta,
+                **research_mc_specs(),
                 young_support=y_support / 100.0,
                 general_support=e_support / 100.0,
                 beta=beta,
@@ -777,6 +810,45 @@ with tabs[3]:
             use_container_width=True,
         )
 
+        st.subheader("How the youth persistence premium Δ changes the picture")
+
+        sweep_n = min(int(n_sims), 5000)
+        with st.spinner("Sweeping Δ from 0 to 0.5..."):
+            sweep = cached_delta_sweep(
+                y_support / 100.0, e_support / 100.0,
+                float(beta), int(horizon), float(lam),
+                sweep_n, int(seed),
+            )
+        appear = first_appearance(sweep, "lambda_crossing_rate")
+        if appear is None:
+            st.info(
+                "**The intertemporal paradox does not appear in this range** "
+                "(Δ from 0 to 0.5) under these settings."
+            )
+        else:
+            st.info(
+                f"**The intertemporal paradox first appears at "
+                f"Δ ≈ {appear:.3f} under these settings** (first grid point, "
+                f"step 0.025, at which any run has a λ crossover in [0,1])."
+            )
+        sweep_plot = sweep.set_index("delta")[
+            ["paradox_rate", "lambda_crossing_rate"]
+        ].rename(
+            columns={
+                "paradox_rate": "Ranking-reversal rate (R^C vs R^D)",
+                "lambda_crossing_rate": "λ-crossover rate (λ* in [0,1])",
+            }
+        )
+        sweep_plot.index.name = "Δ (youth persistence premium)"
+        st.line_chart(sweep_plot)
+        st.caption(
+            f"Each point is a separate Monte Carlo run ({sweep_n:,} draws, "
+            f"same seed at every Δ) with all other settings as selected. "
+            "Δ is a scenario variable. Rates are conditional on the model, "
+            "not real-world probabilities. With Δ = 0 both groups have the "
+            "same persistence, so λ* can never fall inside [0,1]."
+        )
+
         csv = mc.to_csv(index=False).encode("utf-8")
         st.download_button(
             "Download Monte Carlo draws (CSV)",
@@ -885,16 +957,31 @@ differences causally to age.
     for _, p in params.iterrows():
         st.markdown(f"### {p['display_name']}")
         st.markdown(f"**Model use:** {p['model_use']}")
-        st.markdown(
-            f"**Distribution:** {p['distribution']} | "
-            f"range [{p['low']}, {p['high']}]"
-        )
+        if p["distribution"] == "scenario":
+            st.markdown(
+                f"**Scenario variable (not estimated):** user-chosen in "
+                f"[{p['low']}, {p['high']}]"
+            )
+            st.markdown(f"**Limitation:** {p['limitation']}")
+        else:
+            st.markdown(
+                f"**Distribution:** {p['distribution']} | "
+                f"range [{p['low']}, {p['high']}]"
+            )
         if not pd.isna(p["mean"]):
             st.markdown(f"**Mean/point:** {p['mean']}")
         if not pd.isna(p["sd"]):
             st.markdown(f"**SD/SE used:** {p['sd']}")
 
         source = sources[sources["source_id"] == p["source_id"]]
+        ctx = context_sources_for_parameter(p["parameter_id"])
+        if not ctx.empty:
+            with st.expander("Context sources (not calibration)"):
+                for _, cs in ctx.iterrows():
+                    st.markdown(f"**{cs['source_id']}** — {cs['citation']}")
+                    st.markdown(f"*Key result:* {cs['key_result']}")
+                    st.markdown(f"*Limitation:* {cs['limitation']}")
+                    st.markdown(f"*URL:* {cs['url']}")
         if not source.empty:
             s = source.iloc[0]
             with st.expander("Study details"):
@@ -1009,10 +1096,17 @@ conservative 0.05–0.10 analytical evidence band for the persistence
 multiplier in Monte Carlo rather than claiming a precise age-specific
 persistence estimate.
 
-Crucially, the same persistence evidence band is used for both
-profiles by default. Version 2 therefore **does not assume** that
-young voters have stronger persistence merely because the theory
-would benefit from that assumption.
+**Group-specific persistence (Version 3).** The evidence band is used
+for the general benchmark's persistence ρ_E. Young voters' persistence
+is ρ_Y = min(ρ_E + Δ, 0.99), where Δ is the **youth persistence
+premium**, a scenario variable that defaults to 0. Version 3 therefore
+still **does not assume** that young voters have stronger persistence;
+it lets you ask how large that advantage would have to be.
+
+Why this matters: when ρ_Y = ρ_E, both groups' future value is the same
+multiple of their current value, so neither the time horizon nor λ can
+change which group ranks first. Version 2 drew one common persistence
+value for both groups, so its λ* histogram was empty by construction.
 """
     )
 
