@@ -15,6 +15,7 @@ from model import (
     exact_lambda_threshold,
     roi_curve,
     youth_persistence,
+    reversal_decomposition,
 )
 from research import (
     load_sources,
@@ -106,6 +107,34 @@ def render_source_expander(parameter_id: str):
         if source_limitation is not None and str(source_limitation) != "nan":
             st.markdown(f"**Study limitation:** {source_limitation}")
         st.markdown(f"**URL:** {row['url']}")
+
+
+REVERSAL_EXPLANATIONS = {
+    "partisan": (
+        "**Partisan reversal** — ranking by current-election ROI *with* "
+        "support (s·m/c) differs from ranking by raw turnout per dollar "
+        "(m/c). This is partisan selectivity: it comes only from the "
+        "support probabilities, not from the future."
+    ),
+    "intertemporal": (
+        "**Intertemporal reversal (the Democratic Investment Externality)** "
+        "— an organization that ignores the future (λ=0) and one that fully "
+        "internalizes it (λ=1) rank the groups differently, with support s "
+        "held fixed. This is the mechanism the project is about; it requires "
+        "the groups to differ in persistence."
+    ),
+    "combined": (
+        "**Combined reversal** — the Version 2 comparison of current-election "
+        "ROI R^C (includes s) against long-run participation ROI R^D (excludes "
+        "s). Kept for continuity; it mixes the partisan and intertemporal "
+        "channels."
+    ),
+}
+
+
+def render_reversal_explanations():
+    for key in ("partisan", "intertemporal", "combined"):
+        st.markdown("- " + REVERSAL_EXPLANATIONS[key])
 
 
 def render_context_sources(parameter_id: str):
@@ -496,6 +525,7 @@ established = make_group(
 # ---------------------------------------------------------
 
 comparison = compare_groups(young, established, beta, horizon)
+decomposition = reversal_decomposition(young, established, beta, horizon)
 threshold = exact_lambda_threshold(young, established, beta, horizon)
 
 y_current = current_election_roi(young)
@@ -538,10 +568,20 @@ with tabs[0]:
         comparison["democratic_winner"],
     )
     c3.metric(
-        "Democratic ROI Paradox",
+        "Combined reversal (R^C vs R^D)",
         "Detected"
         if comparison["democratic_roi_paradox"]
         else "Not detected",
+    )
+
+    d1, d2 = st.columns(2)
+    d1.metric(
+        "Partisan reversal",
+        "Yes" if decomposition["partisan_reversal"] else "No",
+    )
+    d2.metric(
+        "Intertemporal reversal (λ=0 vs λ=1)",
+        "Yes" if decomposition["intertemporal_reversal"] else "No",
     )
 
     st.markdown(
@@ -596,6 +636,34 @@ with tabs[1]:
         "Point estimates summarize one selected scenario. Research Mode "
         "should be interpreted together with Monte Carlo uncertainty."
     )
+
+    st.subheader("Which kind of ranking reversal (if any)?")
+    reversal_df = pd.DataFrame(
+        {
+            "Reversal type": [
+                "Partisan: s·m/c vs m/c",
+                "Intertemporal: R^O(λ=0) vs R^O(λ=1)",
+                "Combined: R^C vs R^D",
+            ],
+            "Gap A (Young − Established)": [
+                decomposition["current_gap"],
+                decomposition["org_gap_lambda0"],
+                decomposition["current_gap"],
+            ],
+            "Gap B (Young − Established)": [
+                decomposition["raw_current_gap"],
+                decomposition["org_gap_lambda1"],
+                decomposition["democratic_gap"],
+            ],
+            "Reversal?": [
+                "Yes" if decomposition["partisan_reversal"] else "No",
+                "Yes" if decomposition["intertemporal_reversal"] else "No",
+                "Yes" if decomposition["combined_reversal"] else "No",
+            ],
+        }
+    )
+    st.dataframe(reversal_df, hide_index=True, use_container_width=True)
+    render_reversal_explanations()
 
     if mode == "Literature-Calibrated Research Mode":
         st.subheader("Research-mode inputs used for point display")
@@ -709,10 +777,27 @@ with tabs[3]:
             )
             sm = summarize_mc(mc)
 
+        st.markdown("**Ranking reversals, decomposed**")
         a, b, c = st.columns(3)
         a.metric(
-            "Ranking-reversal rate",
-            f"{100*sm['paradox_rate']:.1f}%",
+            "Partisan reversal rate",
+            f"{100*sm['partisan_reversal_rate']:.1f}%",
+        )
+        b.metric(
+            "Intertemporal reversal rate",
+            f"{100*sm['intertemporal_reversal_rate']:.1f}%",
+        )
+        c.metric(
+            "Combined reversal rate (R^C vs R^D)",
+            f"{100*sm['combined_reversal_rate']:.1f}%",
+        )
+        with st.expander("What do the three reversal rates mean?"):
+            render_reversal_explanations()
+
+        a, b, c = st.columns(3)
+        a.metric(
+            "P(Youth wins on current-election ROI)",
+            f"{100*sm['young_current_preferred_rate']:.1f}%",
         )
         b.metric(
             f"P(Youth profile preferred at λ={lam:.2f})",
@@ -721,6 +806,11 @@ with tabs[3]:
         c.metric(
             "Runs with λ crossover in [0,1]",
             f"{100*sm['lambda_crossing_rate']:.1f}%",
+        )
+        st.caption(
+            "A λ crossover inside [0,1] happens exactly when the λ=0 and λ=1 "
+            "rankings differ (organizational ROI is a straight line in λ), so "
+            "the λ-crossover rate equals the intertemporal reversal rate."
         )
 
         if not math.isnan(sm["lambda_median"]):
@@ -832,10 +922,17 @@ with tabs[3]:
                 f"step 0.025, at which any run has a λ crossover in [0,1])."
             )
         sweep_plot = sweep.set_index("delta")[
-            ["paradox_rate", "lambda_crossing_rate"]
+            [
+                "combined_reversal_rate",
+                "intertemporal_reversal_rate",
+                "partisan_reversal_rate",
+                "lambda_crossing_rate",
+            ]
         ].rename(
             columns={
-                "paradox_rate": "Ranking-reversal rate (R^C vs R^D)",
+                "combined_reversal_rate": "Combined reversal (R^C vs R^D)",
+                "intertemporal_reversal_rate": "Intertemporal reversal",
+                "partisan_reversal_rate": "Partisan reversal",
                 "lambda_crossing_rate": "λ-crossover rate (λ* in [0,1])",
             }
         )
@@ -846,7 +943,9 @@ with tabs[3]:
             f"same seed at every Δ) with all other settings as selected. "
             "Δ is a scenario variable. Rates are conditional on the model, "
             "not real-world probabilities. With Δ = 0 both groups have the "
-            "same persistence, so λ* can never fall inside [0,1]."
+            "same persistence, so λ* can never fall inside [0,1]. The "
+            "intertemporal and λ-crossover lines coincide by construction; "
+            "the partisan line does not depend on Δ."
         )
 
         csv = mc.to_csv(index=False).encode("utf-8")
@@ -1043,18 +1142,34 @@ organization \(j\) effectively values or expects to internalize.
 """
     )
 
-    st.markdown("### Ranking-reversal definition")
-    st.latex(
-        r"R_E^C > R_Y^C"
-        r"\qquad\text{while}\qquad"
-        r"R_Y^D > R_E^D"
-    )
-
+    st.markdown("### Ranking-reversal definitions (Version 3)")
     st.markdown(
         """
-The project calls a **Democratic ROI Paradox** a case in which two
-profiles receive opposite rankings under the current-election and
-long-run participation objectives.
+Version 2 reported a single "ranking reversal" (R^C vs R^D). Because R^C
+includes the support probability s and R^D does not, that comparison can
+flip purely because of partisan selectivity, even when nothing about the
+future matters. Version 3 therefore reports three reversals:
+"""
+    )
+    st.latex(
+        r"\text{Partisan: }\operatorname{sign}\!\left(\tfrac{s_Y m_Y}{c_Y}"
+        r"-\tfrac{s_E m_E}{c_E}\right)\neq"
+        r"\operatorname{sign}\!\left(\tfrac{m_Y}{c_Y}-\tfrac{m_E}{c_E}\right)"
+    )
+    st.latex(
+        r"\text{Intertemporal: }\operatorname{sign}\!\left(R^O_Y(0)-R^O_E(0)\right)"
+        r"\neq\operatorname{sign}\!\left(R^O_Y(1)-R^O_E(1)\right)"
+    )
+    st.latex(
+        r"\text{Combined: }\operatorname{sign}\!\left(R^C_Y-R^C_E\right)"
+        r"\neq\operatorname{sign}\!\left(R^D_Y-R^D_E\right)"
+    )
+    render_reversal_explanations()
+    st.markdown(
+        """
+The project's **Democratic ROI Paradox** in the intertemporal sense is the
+intertemporal reversal: the short-horizon and fully internalizing
+organizations disagree, with partisan support held fixed.
 """
     )
 

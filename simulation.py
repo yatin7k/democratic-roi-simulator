@@ -149,7 +149,12 @@ def run_monte_carlo(
 
     current_gap = y_current - e_current
     democratic_gap = y_demo - e_demo
+    # Combined reversal (Version 2 "paradox"): R^C vs R^D.
     paradox = (current_gap * democratic_gap) < 0
+
+    # Partisan reversal: ranking by s*m/c vs ranking by m/c.
+    raw_current_gap = y_effect / y_cost - e_effect / e_cost
+    partisan_reversal = (current_gap * raw_current_gap) < 0
 
     y_intercept, y_slope = _org_components(
         y_cost, y_effect, y_support, y_persistence, beta, horizon
@@ -157,6 +162,11 @@ def run_monte_carlo(
     e_intercept, e_slope = _org_components(
         e_cost, e_effect, e_support, e_persistence, beta, horizon
     )
+
+    # Intertemporal reversal: R^O at λ=0 vs λ=1 with s held fixed.
+    org0_gap = y_intercept - e_intercept
+    org1_gap = (y_intercept + y_slope) - (e_intercept + e_slope)
+    intertemporal_reversal = (org0_gap * org1_gap) < 0
 
     y_org = y_intercept + lambda_internalization * y_slope
     e_org = e_intercept + lambda_internalization * e_slope
@@ -192,6 +202,10 @@ def run_monte_carlo(
             "general_org_intercept": e_intercept,
             "general_org_slope": e_slope,
             "paradox": paradox,
+            "combined_reversal": paradox,
+            "partisan_reversal": partisan_reversal,
+            "intertemporal_reversal": intertemporal_reversal,
+            "young_current_preferred": current_gap > 0,
             "young_org_preferred": y_org > e_org,
             "lambda_star": lambda_star,
         }
@@ -204,6 +218,16 @@ def summarize_mc(results: pd.DataFrame) -> Dict[str, float]:
     summary = {
         "n": len(results),
         "paradox_rate": float(results["paradox"].mean()),
+        "combined_reversal_rate": float(results["combined_reversal"].mean()),
+        "partisan_reversal_rate": float(results["partisan_reversal"].mean()),
+        "intertemporal_reversal_rate": float(
+            results["intertemporal_reversal"].mean()
+        ),
+        "young_current_preferred_rate": float(
+            results["young_current_preferred"].mean()
+        ),
+        "young_cost_median": float(results["young_cost"].median()),
+        "general_cost_median": float(results["general_cost"].median()),
         "young_org_preferred_rate": float(
             results["young_org_preferred"].mean()
         ),

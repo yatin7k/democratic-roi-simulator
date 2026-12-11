@@ -230,3 +230,57 @@ def roi_curve(
         organizational_roi(group, lam, beta, horizon)
         for lam in lambdas
     ]
+
+
+def _strict_sign(x: float, tol: float = 1e-15) -> int:
+    if abs(x) <= tol:
+        return 0
+    return 1 if x > 0 else -1
+
+
+def _flipped(gap_a: float, gap_b: float) -> bool:
+    """True when two Young-minus-Established gaps have strictly opposite signs."""
+    return _strict_sign(gap_a) * _strict_sign(gap_b) < 0
+
+
+def reversal_decomposition(
+    group_y: VoterGroup,
+    group_e: VoterGroup,
+    beta: float = 1.0,
+    horizon: int = 4,
+) -> Dict[str, object]:
+    """
+    Version 3 decomposition of ranking reversals (Young minus Established gaps).
+
+    partisan:      s*m/c  vs  m/c              (both current-election only)
+    intertemporal: R^O(λ=0) vs R^O(λ=1), s fixed (Democratic Investment Externality)
+    combined:      R^C vs R^D                  (the Version 2 "paradox")
+    """
+    _validate_common(beta, horizon)
+    raw_gap = (
+        group_y.mobilization_effect / group_y.cost
+        - group_e.mobilization_effect / group_e.cost
+    )
+    current_gap = current_election_roi(group_y) - current_election_roi(group_e)
+    org0_gap = (
+        organizational_roi(group_y, 0.0, beta, horizon)
+        - organizational_roi(group_e, 0.0, beta, horizon)
+    )
+    org1_gap = (
+        organizational_roi(group_y, 1.0, beta, horizon)
+        - organizational_roi(group_e, 1.0, beta, horizon)
+    )
+    democratic_gap = (
+        democratic_roi(group_y, beta, horizon)
+        - democratic_roi(group_e, beta, horizon)
+    )
+    return {
+        "raw_current_gap": raw_gap,
+        "current_gap": current_gap,
+        "org_gap_lambda0": org0_gap,
+        "org_gap_lambda1": org1_gap,
+        "democratic_gap": democratic_gap,
+        "partisan_reversal": _flipped(current_gap, raw_gap),
+        "intertemporal_reversal": _flipped(org0_gap, org1_gap),
+        "combined_reversal": _flipped(current_gap, democratic_gap),
+    }
