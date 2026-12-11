@@ -90,3 +90,44 @@ Persistence is especially uncertain. The simulator uses a conservative
 evidence band for the established-voter persistence multiplier and does not
 claim that youth persistence exceeds it. Any youth advantage enters only
 through the scenario variable Delta.
+
+## Proposition 1: the reversal window
+
+Let x_g = s_g m_g / c_g (current-election ROI), K_g = sum_{t=1}^{T} (beta rho_g)^t,
+S_g = 1 + K_g, and a = x_Y / x_E. With future support equal to current support,
+
+R_O(g, lambda) = x_g (1 + lambda K_g).
+
+**Proposition 1.** A short-horizon organization (lambda = 0) prefers
+established voters while a fully internalizing organization (lambda = 1)
+prefers young voters if and only if
+
+S_E / S_Y < a < 1.
+
+With an infinite horizon (beta rho_g < 1) the window is
+(1 - beta rho_Y) / (1 - beta rho_E) < a < 1.
+
+The crossover threshold is lambda* = (1 - a) / (a K_Y - K_E). It is valid
+only when it lies in [0, 1].
+
+**Proof sketch.** At lambda = 0, R_O(g) = x_g, so established voters are
+preferred iff a < 1. At lambda = 1, R_O(g) = x_g S_g, so young voters are
+preferred iff x_Y S_Y > x_E S_E, i.e. a > S_E / S_Y. Both hold iff
+S_E / S_Y < a < 1. R_O is linear in lambda, so the two lines cross exactly
+once in between: solving a (1 + lambda K_Y) = 1 + lambda K_E gives lambda*.
+For T -> infinity, S_g = 1 / (1 - beta rho_g). QED.
+
+**Corollaries.**
+- If rho_Y = rho_E, then S_Y = S_E and the window is empty. Version 2's
+  common persistence draw therefore could never produce an intertemporal
+  reversal.
+- If a >= 1, young voters already win on current ROI, so there is nothing for a
+  longer horizon to reverse. Under the Research Mode calibration with equal
+  supports this is the case in about 82.6% of Monte Carlo runs, so the
+  intertemporal reversal rate can never exceed about 17.4% however large
+  Delta gets.
+
+`model.reversal_window()` returns a, the window bounds, whether a is inside,
+lambda* and a plain-English verdict. `model.exact_lambda_threshold()` solves
+the same crossover numerically from the affine components, and a test checks
+that the two agree.

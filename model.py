@@ -284,3 +284,117 @@ def reversal_decomposition(
         "intertemporal_reversal": _flipped(org0_gap, org1_gap),
         "combined_reversal": _flipped(current_gap, democratic_gap),
     }
+
+
+def reversal_window(
+    group_y: VoterGroup,
+    group_e: VoterGroup,
+    beta: float = 1.0,
+    horizon: int = 4,
+) -> Dict[str, object]:
+    """
+    Proposition 1 (analytic reversal window).
+
+    Let x_g = s_g m_g / c_g, K_g = sum_{t=1}^{T} (beta rho_g)^t, S_g = 1 + K_g,
+    and a = x_Y / x_E. Then R^O_g(λ) = x_g (1 + λ K_g), and
+
+        λ = 0 prefers Established and λ = 1 prefers Young
+        <=>  S_E / S_Y < a < 1.
+
+    The crossover is λ* = (1 - a) / (a K_Y - K_E), valid only in [0, 1].
+    Assumes future support equals current support (the model default).
+
+    Returns a dict with a, the window bounds, whether a is inside, λ* (or
+    None), the infinite-horizon lower bound, and a plain-English verdict.
+    """
+    group_y.validate()
+    group_e.validate()
+    _validate_common(beta, horizon)
+
+    x_y = current_election_roi(group_y)
+    x_e = current_election_roi(group_e)
+    k_y = persistence_sum(group_y.persistence, beta, horizon)
+    k_e = persistence_sum(group_e.persistence, beta, horizon)
+    s_y, s_e = 1.0 + k_y, 1.0 + k_e
+    lower = s_e / s_y
+
+    if beta * group_y.persistence < 1 and beta * group_e.persistence < 1:
+        lower_inf = (1 - beta * group_y.persistence) / (
+            1 - beta * group_e.persistence
+        )
+    else:
+        lower_inf = None
+
+    out: Dict[str, object] = {
+        "a": None,
+        "lower_bound": lower,
+        "upper_bound": 1.0,
+        "lower_bound_infinite_horizon": lower_inf,
+        "S_Y": s_y,
+        "S_E": s_e,
+        "K_Y": k_y,
+        "K_E": k_e,
+        "in_window": False,
+        "lambda_star": None,
+        "case": "",
+        "verdict": "",
+    }
+
+    if x_e == 0:
+        out["case"] = "degenerate"
+        out["verdict"] = (
+            "The established group's current-election ROI is zero, so the "
+            "ratio a is undefined."
+        )
+        return out
+
+    a = x_y / x_e
+    out["a"] = a
+
+    denom = a * k_y - k_e
+    if not math.isclose(denom, 0.0, abs_tol=1e-15):
+        lam = (1 - a) / denom
+        if 0 <= lam <= 1:
+            out["lambda_star"] = lam
+
+    in_window = lower < a < 1
+    out["in_window"] = in_window
+
+    if in_window:
+        out["case"] = "inside_window"
+        out["verdict"] = (
+            f"Inside the reversal window ({lower:.3f} < a = {a:.3f} < 1). "
+            "A short-horizon organization (λ=0) prefers established voters, "
+            "while a fully internalizing one (λ=1) prefers young voters; "
+            f"the switch happens at λ* ≈ {out['lambda_star']:.3f}."
+        )
+    elif a >= 1:
+        if a * s_y < s_e:
+            out["case"] = "reverse_reversal"
+            out["verdict"] = (
+                f"Young voters win on current ROI (a = {a:.3f} ≥ 1), but "
+                "established voters' larger persistence overturns that at "
+                "λ=1. This is the opposite of the reversal the project studies."
+            )
+        else:
+            out["case"] = "young_already_win"
+            out["verdict"] = (
+                f"Young voters already win (or tie) on current-election ROI "
+                f"(a = {a:.3f} ≥ 1), so there's nothing for a longer horizon "
+                "to reverse."
+            )
+    elif s_y <= s_e:
+        out["case"] = "no_persistence_advantage"
+        out["verdict"] = (
+            f"Established voters win on current ROI (a = {a:.3f} < 1), and "
+            "young voters have no persistence advantage (S_Y ≤ S_E), so the "
+            "window is empty: no λ makes young voters the better investment."
+        )
+    else:
+        out["case"] = "advantage_too_small"
+        out["verdict"] = (
+            f"Established voters win on current ROI (a = {a:.3f} < 1), and "
+            "young voters' persistence advantage is too small to overturn "
+            f"that even at λ=1: it would need a > S_E/S_Y = {lower:.3f}."
+        )
+    return out

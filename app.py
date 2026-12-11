@@ -16,6 +16,7 @@ from model import (
     roi_curve,
     youth_persistence,
     reversal_decomposition,
+    reversal_window,
 )
 from research import (
     load_sources,
@@ -135,6 +136,40 @@ REVERSAL_EXPLANATIONS = {
 def render_reversal_explanations():
     for key in ("partisan", "intertemporal", "combined"):
         st.markdown("- " + REVERSAL_EXPLANATIONS[key])
+
+
+def render_reversal_window(window: dict):
+    st.markdown("#### Analytic reversal window (Proposition 1)")
+    a_val = window["a"]
+    w1, w2, w3 = st.columns(3)
+    w1.metric(
+        "a = (s_Y m_Y / c_Y) / (s_E m_E / c_E)",
+        "undefined" if a_val is None else f"{a_val:.3f}",
+    )
+    w2.metric(
+        "Window S_E/S_Y < a < 1",
+        f"({window['lower_bound']:.3f}, 1)",
+    )
+    w3.metric(
+        "Inside window?",
+        "Yes" if window["in_window"] else "No",
+    )
+    if window["in_window"]:
+        st.success(window["verdict"])
+    else:
+        st.info(window["verdict"])
+    inf_lb = window["lower_bound_infinite_horizon"]
+    st.caption(
+        f"S_Y = {window['S_Y']:.3f}, S_E = {window['S_E']:.3f} (current + "
+        "discounted future multipliers). "
+        + (
+            f"Infinite-horizon lower bound (1 − βρ_Y)/(1 − βρ_E) = {inf_lb:.3f}. "
+            if inf_lb is not None
+            else ""
+        )
+        + "a < 1 means established voters win on current ROI; a > S_E/S_Y "
+        "means young voters win once the future is fully counted."
+    )
 
 
 def render_context_sources(parameter_id: str):
@@ -526,6 +561,7 @@ established = make_group(
 
 comparison = compare_groups(young, established, beta, horizon)
 decomposition = reversal_decomposition(young, established, beta, horizon)
+window = reversal_window(young, established, beta, horizon)
 threshold = exact_lambda_threshold(young, established, beta, horizon)
 
 y_current = current_election_roi(young)
@@ -589,6 +625,8 @@ with tabs[0]:
             comparison, threshold, lam, y_org, e_org
         )
     )
+
+    render_reversal_window(window)
 
     if mode == "Literature-Calibrated Research Mode":
         st.warning(
@@ -730,6 +768,8 @@ with tabs[2]:
         st.success(
             f"Point-estimate crossover: λ* ≈ {threshold:.4f}"
         )
+
+    render_reversal_window(window)
 
     st.caption(
         "λ is a theoretical internalization parameter. The organization "
@@ -1170,6 +1210,41 @@ future matters. Version 3 therefore reports three reversals:
 The project's **Democratic ROI Paradox** in the intertemporal sense is the
 intertemporal reversal: the short-horizon and fully internalizing
 organizations disagree, with partisan support held fixed.
+"""
+    )
+
+    st.subheader("Proposition 1: the reversal window")
+    st.markdown(
+        r"""
+Let $x_g = s_g m_g / c_g$ (current-election ROI), $K_g = \sum_{t=1}^{T}(\beta\rho_g)^t$,
+$S_g = 1 + K_g$, and $a = x_Y / x_E$. With future support equal to current
+support, organizational ROI is $R^O_g(\lambda) = x_g\,(1 + \lambda K_g)$.
+"""
+    )
+    st.markdown(
+        "**Proposition 1.** A short-horizon organization (λ=0) prefers "
+        "established voters while a fully internalizing one (λ=1) prefers "
+        "young voters if and only if"
+    )
+    st.latex(r"\frac{S_E}{S_Y} < a < 1.")
+    st.markdown(r"With an infinite horizon ($T\to\infty$, $\beta\rho_g<1$) the window is")
+    st.latex(r"\frac{1-\beta\rho_Y}{1-\beta\rho_E} < a < 1.")
+    st.markdown("The crossover threshold, valid only when it lies in [0,1], is")
+    st.latex(r"\lambda^* = \frac{1-a}{a K_Y - K_E}.")
+    st.markdown(
+        r"""
+**Proof sketch.** At λ=0, $R^O_g = x_g$, so established voters are preferred
+iff $x_E > x_Y$, i.e. $a < 1$. At λ=1, $R^O_g = x_g S_g$, so young voters are
+preferred iff $x_Y S_Y > x_E S_E$, i.e. $a > S_E/S_Y$. Both hold iff
+$S_E/S_Y < a < 1$. Because $R^O_g$ is linear in λ, the two lines cross once
+in between: $a(1+\lambda K_Y) = 1 + \lambda K_E$ gives
+$\lambda^* = (1-a)/(aK_Y - K_E)$. For the infinite horizon,
+$S_g = 1/(1-\beta\rho_g)$. ∎
+
+**Corollary.** If $\rho_Y = \rho_E$ then $S_Y = S_E$ and the window is empty,
+which is why Version 2's common persistence draw could never produce an
+intertemporal reversal. If $a \ge 1$, young voters already win on current
+ROI and there is nothing to reverse.
 """
     )
 
