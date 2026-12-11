@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Democratic ROI Simulator"
+version: 3.0.0
+date-released: 2026-12-11
+authors:
+  - family-names: Karri
+    given-names: Yatin
+    affiliation: "Virginia Commonwealth University, Political Science"
+repository-code: "https://github.com/yatin7k/democratic-roi-simulator"
+url: "https://github.com/yatin7k/democratic-roi-simulator"
+type: software
+license: MIT
+abstract: >-
+  An aggregate research tool for "The Democratic ROI Paradox": a formal model
+  of whether organizations that optimize for the current election under-invest
+  in mobilizing young and first-time voters when part of the benefit
+  (habit-forming turnout) arrives in future elections they may not capture.
+  Includes a literature-calibrated Monte Carlo, an analytic reversal window,
+  and a decomposition of ranking reversals into partisan and intertemporal
+  channels. Not a voter-targeting tool.
+keywords:
+  - political science
+  - voter mobilization
+  - habit formation
+  - turnout
+  - simulation
