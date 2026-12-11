@@ -106,8 +106,14 @@ python3 scripts/make_figures.py --help     # options (Δ, n, seed, β, T, ...)
 - `assumptions.md`: illustrative defaults and scenario variables
 - `sources.md`: source notes
 - `CITATION.cff`: how to cite this software
+- `LICENSE`: MIT License
 
 ## Research integrity
 
 The simulator is for aggregate theoretical/research analysis. It does not
 identify, rank, persuade or target individual voters.
+
+## License
+
+Released under the [MIT License](LICENSE). Copyright (c) 2026 Yatin Karri.
+To cite the software, see [`CITATION.cff`](CITATION.cff).

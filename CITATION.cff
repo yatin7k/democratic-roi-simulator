@@ -10,6 +10,7 @@ authors:
 repository-code: "https://github.com/yatin7k/democratic-roi-simulator"
 url: "https://github.com/yatin7k/democratic-roi-simulator"
 type: software
+license: MIT
 abstract: >-
   An aggregate research tool for "The Democratic ROI Paradox": a formal model
   of whether organizations that optimize for the current election under-invest
