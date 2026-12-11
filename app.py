@@ -357,7 +357,8 @@ st.markdown(
 )
 
 st.caption(
-    "Yatin Karri · VCU Political Science · Independent Research Prototype"
+    "Yatin Karri · VCU Political Science · Independent Research Prototype · "
+    "Version 3"
 )
 
 st.divider()
@@ -1024,7 +1025,12 @@ with tabs[3]:
             ax.set_title("Monte Carlo Distribution of Organizational Crossover λ*")
             st.pyplot(fig, use_container_width=True)
         else:
-            st.caption("No λ* values to plot.")
+            st.caption(
+                "No λ* values to plot: no run has a crossover inside [0,1]. "
+                "With Δ = 0 this is guaranteed, because both groups share the "
+                "same persistence and the time horizon cannot change their "
+                "ranking. Raise Δ to explore when a crossover appears."
+            )
 
         st.subheader("Probability Youth Profile Has Higher Organizational ROI Across λ")
 
@@ -1040,7 +1046,7 @@ with tabs[3]:
         st.line_chart(probability_df)
 
         st.caption(
-            "This curve is conditional on the Version 2 model, evidence bands, "
+            "This curve is conditional on the Version 3 model, evidence bands, Δ, "
             "support-probability scenario, β, and horizon. It is not a direct "
             "estimate of real-world campaign behavior."
         )
@@ -1410,7 +1416,7 @@ reported approximate $1.50 personal-contact cost.
 **Persistence.** Coppock & Green conclude from experiments and
 regression-discontinuity evidence that voting is habit-forming and
 report an average effect of roughly 10 percentage points, with
-important contextual heterogeneity. Version 2 therefore uses a
+important contextual heterogeneity. The model therefore uses a
 conservative 0.05–0.10 analytical evidence band for the persistence
 multiplier in Monte Carlo rather than claiming a precise age-specific
 persistence estimate.
@@ -1463,9 +1469,15 @@ That stronger claim would require a much richer empirical design.
 - Campaigns optimize over more than turnout: persuasion,
   fundraising, volunteer recruitment, geography, coalition-building,
   information, and legal constraints are omitted.
-- Historical cost figures are not inflation-adjusted in Version 2;
-  the model uses them as study-context cost inputs rather than claims
-  about 2026 campaign prices.
+- Historical cost figures are not inflation-adjusted by default. The
+  optional CPI-U adjustment stays disabled until every cost input has a
+  verified dollar year, and even then it cannot reconcile the different
+  cost definitions (per additional vote vs. per contact).
+- As calibrated, young voters are the cheaper current investment, so the
+  under-investment hypothesis (H1) is not supported by these cost inputs
+  alone.
+- The youth persistence premium Δ is a scenario variable. Any
+  intertemporal reversal in Research Mode depends on it.
 """
     )
 
@@ -1500,7 +1512,14 @@ should not be represented as established political-science terms.
 
 The simulator is designed for **aggregate theoretical and research
 analysis**. It is not built to identify, rank, persuade, or target
-individual voters.
+individual voters. Monte Carlo rates are conditional on the model and its
+calibration rules; they are not real-world probabilities.
+
+**Version 3** separates young and established voters' persistence (via the
+scenario variable Δ), splits ranking reversals into partisan,
+intertemporal and combined channels, adds the analytic reversal window
+(Proposition 1), and makes the cost calibration's limits explicit.
+See `CITATION.cff` in the repository to cite this software.
 """
     )
 

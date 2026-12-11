@@ -116,7 +116,7 @@ def organizational_roi(
         R^O_(g,j) =
         [s_(g,0)m_g + λ_j Σ(beta^t s_(g,t)p_(g,t))] / c_g
 
-    Version 2 defaults future support probability to present support probability.
+    Future support probability defaults to present support probability.
     """
     group.validate()
     _validate_common(beta, horizon)

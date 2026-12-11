@@ -31,6 +31,26 @@ context-dependent downstream effects.
 
 Plutzer (2002) provides a developmental theory of turnout in young adulthood.
 
+Meredith (2009, QJPS) uses voting-age eligibility discontinuities and finds
+that past presidential-election eligibility raises later participation, with
+effects lasting several cycles (per the publisher abstract).
+
+Fujiwara, Meng & Vogl (2016, AEJ: Applied) use election-day rainfall as a
+turnout shock in U.S. county data and find evidence of habit formation in
+voting (per the publisher abstract).
+
+These five habit-formation sources are linked to the youth persistence premium
+Δ as **context only**. None of them provides a youth-minus-established
+persistence differential in this model's units, so Δ remains a scenario
+variable. Numeric estimates from Meredith (2009) and Fujiwara, Meng & Vogl
+(2016) are marked "TODO: verify" in `data/sources.csv` until checked against
+the papers themselves.
+
+## Prices
+
+U.S. Bureau of Labor Statistics CPI-U annual averages (series CUUR0000SA0) are
+stored in `data/cpi.csv` for the optional dollar-year adjustment.
+
 ## Rule for future updates
 
 Never add an empirical parameter unless:
