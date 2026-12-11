@@ -5,7 +5,7 @@ from typing import Optional, Dict, Iterable
 import numpy as np
 import pandas as pd
 
-from model import VoterGroup, DEFAULT_PERSISTENCE_CAP
+from model import VoterGroup, DEFAULT_PERSISTENCE_CAP, Extensions
 
 
 @dataclass(frozen=True)
@@ -53,15 +53,15 @@ def sample(spec: DistributionSpec, n: int, rng) -> np.ndarray:
     raise ValueError(f"Unsupported distribution: {spec.distribution}")
 
 
-def _long_run_roi(cost, effect, persistence, beta, horizon):
-    total = effect.copy()
+def _long_run_roi(cost, effect, persistence, beta, horizon, household_multiplier=1.0):
+    future = np.zeros_like(effect)
     for t in range(1, horizon + 1):
-        total += (
+        future += (
             (beta ** t)
             * effect
             * (persistence ** t)
         )
-    return total / cost
+    return (effect + household_multiplier * future) / cost
 
 
 def _org_components(cost, effect, support, persistence, beta, horizon):
@@ -97,6 +97,9 @@ def run_monte_carlo(
     seed: int = 42,
     persistence_premium: float = 0.0,
     persistence_cap: float = DEFAULT_PERSISTENCE_CAP,
+    lost_contact_rate: float = 0.0,
+    household_multiplier: float = 1.0,
+    established_persistence_ceiling: Optional[float] = None,
 ) -> pd.DataFrame:
     """
     Literature-calibrated exploratory Monte Carlo.
@@ -111,9 +114,18 @@ def run_monte_carlo(
     persistence_premium (Delta) is a SCENARIO VARIABLE, not an empirical
     estimate. With Delta = 0 both groups share the same draw (the Version 2
     behavior), so the time horizon and lambda cannot flip any ranking.
+
+    Optional extensions (OFF by default; see model.Extensions):
+      lost_contact_rate (mobility): young R^O uses rho_Y * (1 - mu)
+      household_multiplier (spillover): multiplies the future term of R^D
+      established_persistence_ceiling (ceiling): rho_E_eff = min(rho_E, cap),
+        applied after rho_Y is formed
     """
     if persistence_premium < 0:
         raise ValueError("persistence_premium must be >= 0")
+    Extensions(
+        lost_contact_rate, household_multiplier, established_persistence_ceiling
+    ).validate()
     rng = np.random.default_rng(seed)
 
     y_effect = sample(young_effect_spec, n, rng)
@@ -133,6 +145,9 @@ def run_monte_carlo(
     y_persistence = np.minimum(
         e_persistence + persistence_premium, persistence_cap
     )
+    if established_persistence_ceiling is not None:
+        e_persistence = np.minimum(e_persistence, established_persistence_ceiling)
+    y_org_persistence = y_persistence * (1 - lost_contact_rate)
 
     y_support = np.full(n, young_support)
     e_support = np.full(n, general_support)
@@ -141,10 +156,10 @@ def run_monte_carlo(
     e_current = e_support * e_effect / e_cost
 
     y_demo = _long_run_roi(
-        y_cost, y_effect, y_persistence, beta, horizon
+        y_cost, y_effect, y_persistence, beta, horizon, household_multiplier
     )
     e_demo = _long_run_roi(
-        e_cost, e_effect, e_persistence, beta, horizon
+        e_cost, e_effect, e_persistence, beta, horizon, household_multiplier
     )
 
     current_gap = y_current - e_current
@@ -157,7 +172,7 @@ def run_monte_carlo(
     partisan_reversal = (current_gap * raw_current_gap) < 0
 
     y_intercept, y_slope = _org_components(
-        y_cost, y_effect, y_support, y_persistence, beta, horizon
+        y_cost, y_effect, y_support, y_org_persistence, beta, horizon
     )
     e_intercept, e_slope = _org_components(
         e_cost, e_effect, e_support, e_persistence, beta, horizon

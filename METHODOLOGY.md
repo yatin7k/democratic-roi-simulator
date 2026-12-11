@@ -131,3 +131,25 @@ For T -> infinity, S_g = 1 / (1 - beta rho_g). QED.
 lambda* and a plain-English verdict. `model.exact_lambda_threshold()` solves
 the same crossover numerically from the affine components, and a test checks
 that the two agree.
+
+## Optional extensions (all OFF by default)
+
+These are robustness extensions behind the "Advanced extensions" expander.
+Each is a **scenario variable**. None is calibrated, and none changes any
+result unless you turn it on.
+
+- **Mobility (lost contact), mu.** Young voters move often, so an
+  organization may lose track of a share mu of them each election. Their
+  effective internalization at election t is lambda (1 - mu)^t, which is
+  equivalent to using rho_Y (1 - mu) in R_O. R_D is unchanged, because the
+  participation still happens even when the organization does not capture it.
+  Proposition 1 still applies with rho_Y replaced by rho_Y (1 - mu).
+- **Spillover (household multiplier), h >= 1.** The future-participation term
+  of the long-run benchmark is multiplied by h for both groups:
+  R_D = [m + h sum_t beta^t p_t] / c. The mechanism is household contagion
+  (Nickerson 2008, APSR). No value from that paper is used, and h = 1 means
+  no spillover. R_O is unchanged.
+- **Ceiling on established persistence.** rho_E,eff = min(rho_E, ceiling),
+  reflecting that already-habitual voters may gain little extra habit from one
+  more contact. It is applied after rho_Y = min(rho_E + Delta, 0.99) is formed,
+  so it does not lower rho_Y.

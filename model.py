@@ -89,19 +89,25 @@ def democratic_roi(
     group: VoterGroup,
     beta: float = 1.0,
     horizon: int = 4,
+    household_multiplier: float = 1.0,
 ) -> float:
     """
     Long-run democratic-participation return:
-        R^D_g = [m_g + Σ(beta^t p_(g,t))] / c_g
+        R^D_g = [m_g + h * Σ(beta^t p_(g,t))] / c_g
+
+    h (household_multiplier, default 1) is the optional spillover extension:
+    a scenario multiplier on the downstream (future) participation term.
     """
     group.validate()
     _validate_common(beta, horizon)
+    if household_multiplier < 1:
+        raise ValueError("household_multiplier must be >= 1")
 
     future = sum(
         (beta ** t) * downstream_effect(group, t)
         for t in range(1, horizon + 1)
     )
-    return (group.mobilization_effect + future) / group.cost
+    return (group.mobilization_effect + household_multiplier * future) / group.cost
 
 
 def organizational_roi(
@@ -195,11 +201,12 @@ def compare_groups(
     group_b: VoterGroup,
     beta: float = 1.0,
     horizon: int = 4,
+    household_multiplier: float = 1.0,
 ) -> Dict[str, object]:
     ca = current_election_roi(group_a)
     cb = current_election_roi(group_b)
-    da = democratic_roi(group_a, beta, horizon)
-    db = democratic_roi(group_b, beta, horizon)
+    da = democratic_roi(group_a, beta, horizon, household_multiplier)
+    db = democratic_roi(group_b, beta, horizon, household_multiplier)
 
     def winner(a: float, b: float) -> str:
         if math.isclose(a, b, rel_tol=1e-12, abs_tol=1e-15):
@@ -248,6 +255,7 @@ def reversal_decomposition(
     group_e: VoterGroup,
     beta: float = 1.0,
     horizon: int = 4,
+    ext: Optional["Extensions"] = None,
 ) -> Dict[str, object]:
     """
     Version 3 decomposition of ranking reversals (Young minus Established gaps).
@@ -255,24 +263,32 @@ def reversal_decomposition(
     partisan:      s*m/c  vs  m/c              (both current-election only)
     intertemporal: R^O(λ=0) vs R^O(λ=1), s fixed (Democratic Investment Externality)
     combined:      R^C vs R^D                  (the Version 2 "paradox")
+
+    ext (optional extensions) uses effective_groups(): mobility affects R^O
+    for young voters, the ceiling affects established persistence, and the
+    household multiplier affects R^D.
     """
     _validate_common(beta, horizon)
+    ext = NO_EXTENSIONS if ext is None else ext
+    eff = effective_groups(group_y, group_e, ext)
+    young_org, group_y, group_e = eff["young_org"], eff["young_demo"], eff["established"]
+    h = ext.household_multiplier
     raw_gap = (
         group_y.mobilization_effect / group_y.cost
         - group_e.mobilization_effect / group_e.cost
     )
     current_gap = current_election_roi(group_y) - current_election_roi(group_e)
     org0_gap = (
-        organizational_roi(group_y, 0.0, beta, horizon)
+        organizational_roi(young_org, 0.0, beta, horizon)
         - organizational_roi(group_e, 0.0, beta, horizon)
     )
     org1_gap = (
-        organizational_roi(group_y, 1.0, beta, horizon)
+        organizational_roi(young_org, 1.0, beta, horizon)
         - organizational_roi(group_e, 1.0, beta, horizon)
     )
     democratic_gap = (
-        democratic_roi(group_y, beta, horizon)
-        - democratic_roi(group_e, beta, horizon)
+        democratic_roi(group_y, beta, horizon, h)
+        - democratic_roi(group_e, beta, horizon, h)
     )
     return {
         "raw_current_gap": raw_gap,
@@ -398,3 +414,83 @@ def reversal_window(
             f"that even at λ=1: it would need a > S_E/S_Y = {lower:.3f}."
         )
     return out
+
+
+
+# ---------------------------------------------------------------------------
+# Optional extensions (Version 3; all OFF by default, scenario variables only)
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Extensions:
+    """
+    Scenario extensions. Defaults reproduce the core model exactly.
+
+    lost_contact_rate (mobility, μ): share of mobilized young voters the
+        organization loses track of per election (moves, new addresses).
+        The young group's effective internalization at election t is
+        λ (1 - μ)^t, which is the same as using ρ_Y (1 - μ) in R^O only.
+        R^D is unaffected: the participation still happens, the organization
+        just doesn't capture it.
+    household_multiplier (spillover, h >= 1): multiplier on the downstream
+        term of the long-run benchmark R^D for both groups (household
+        contagion; see Nickerson 2008 for the mechanism). R^O is unaffected.
+    established_persistence_ceiling (ceiling): cap on established voters'
+        marginal persistence, ρ_E_eff = min(ρ_E, ceiling). Applied after
+        ρ_Y = min(ρ_E + Δ, 0.99) is formed, so it does not lower ρ_Y.
+    """
+    lost_contact_rate: float = 0.0
+    household_multiplier: float = 1.0
+    established_persistence_ceiling: Optional[float] = None
+
+    def validate(self) -> None:
+        if not 0 <= self.lost_contact_rate <= 1:
+            raise ValueError("lost_contact_rate must be in [0, 1]")
+        if self.household_multiplier < 1:
+            raise ValueError("household_multiplier must be >= 1")
+        c = self.established_persistence_ceiling
+        if c is not None and not 0 <= c <= 1:
+            raise ValueError("established_persistence_ceiling must be in [0, 1]")
+
+    @property
+    def active(self) -> bool:
+        return (
+            self.lost_contact_rate > 0
+            or self.household_multiplier != 1
+            or self.established_persistence_ceiling is not None
+        )
+
+
+NO_EXTENSIONS = Extensions()
+
+
+def _with_persistence(group: VoterGroup, rho: float) -> VoterGroup:
+    return VoterGroup(
+        group.name, group.cost, group.mobilization_effect,
+        group.support_probability, rho,
+    )
+
+
+def effective_groups(
+    group_y: VoterGroup,
+    group_e: VoterGroup,
+    ext: Extensions = NO_EXTENSIONS,
+) -> Dict[str, VoterGroup]:
+    """
+    Groups to use under the extensions:
+      young_org   - young group for organizational ROI (mobility applied)
+      young_demo  - young group for current / long-run ROI (unchanged)
+      established - established group with the persistence ceiling applied
+    """
+    ext.validate()
+    young_org = _with_persistence(
+        group_y, group_y.persistence * (1 - ext.lost_contact_rate)
+    )
+    rho_e = group_e.persistence
+    if ext.established_persistence_ceiling is not None:
+        rho_e = min(rho_e, ext.established_persistence_ceiling)
+    return {
+        "young_org": young_org,
+        "young_demo": group_y,
+        "established": _with_persistence(group_e, rho_e),
+    }

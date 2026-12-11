@@ -43,6 +43,10 @@ them:
 - **Shareable scenarios.** Main settings live in the URL; copy it to share.
 - **Tests** (`tests/`), a **figure script** (`scripts/make_figures.py`) and
   `CITATION.cff`.
+- **Advanced extensions** (off by default, scenario-labeled): mobility
+  (per-election lost-contact rate for young voters), spillover (household
+  multiplier on the long-run benchmark; mechanism from Nickerson 2008) and a
+  ceiling on established voters' persistence.
 
 ### Monte Carlo at the defaults (equal supports 0.55, β=0.95, T=4, λ=0.5, n=10,000, seed 42)
 

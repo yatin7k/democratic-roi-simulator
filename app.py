@@ -17,6 +17,8 @@ from model import (
     youth_persistence,
     reversal_decomposition,
     reversal_window,
+    Extensions,
+    effective_groups,
 )
 from research import (
     load_sources,
@@ -43,7 +45,7 @@ DELTA_GRID = tuple(float(x) for x in np.linspace(0.0, 0.5, 21))
 @st.cache_data(show_spinner=False)
 def cached_delta_sweep(
     young_support, general_support, beta, horizon, lam, n, seed,
-    cost_year=None, deltas=DELTA_GRID,
+    cost_year=None, ext_args=(0.0, 1.0, None), deltas=DELTA_GRID,
 ):
     return delta_sweep(
         deltas,
@@ -55,6 +57,9 @@ def cached_delta_sweep(
         lambda_internalization=lam,
         n=n,
         seed=seed,
+        lost_contact_rate=ext_args[0],
+        household_multiplier=ext_args[1],
+        established_persistence_ceiling=ext_args[2],
         **research_mc_specs_adjusted(cost_year),
     )
 
@@ -664,6 +669,54 @@ established_name = (
     else "Established Voters"
 )
 
+# ---------------------------------------------------------
+# Advanced extensions (all OFF by default; scenario variables)
+# ---------------------------------------------------------
+
+with st.sidebar.expander("Advanced extensions (scenario variables, off by default)"):
+    st.caption(
+        "Optional robustness extensions. Each is a **scenario variable**, "
+        "not an empirical estimate, and none is on unless you tick it."
+    )
+    use_mobility = st.checkbox("Mobility: lost contact with young voters")
+    lost_contact = 0.0
+    if use_mobility:
+        lost_contact = st.slider(
+            "μ — per-election lost-contact rate (young voters)",
+            0.0, 0.5, 0.10, 0.01,
+            help=(
+                "Effective λ for young voters at election t is λ(1−μ)^t: the "
+                "organization loses track of a share μ of them each election. "
+                "Affects organizational ROI only."
+            ),
+        )
+    use_spillover = st.checkbox("Spillover: household multiplier on R^D")
+    household = 1.0
+    if use_spillover:
+        household = st.slider(
+            "h — household multiplier on downstream participation",
+            1.0, 2.0, 1.0, 0.05,
+            help=(
+                "Multiplies the future-participation term of the long-run "
+                "benchmark R^D for both groups. Mechanism: household "
+                "contagion (Nickerson 2008, APSR). No value is taken from "
+                "that paper; h = 1 means no spillover."
+            ),
+        )
+    use_ceiling = st.checkbox("Ceiling: cap established voters' persistence")
+    ceiling = None
+    if use_ceiling:
+        ceiling = st.slider(
+            "Ceiling on established voters' marginal persistence ρ_E",
+            0.0, 1.0, 0.05, 0.01,
+            help=(
+                "ρ_E,eff = min(ρ_E, ceiling): already-habitual voters gain "
+                "little extra habit from one more contact. Applied after "
+                "ρ_Y = min(ρ_E + Δ, 0.99) is formed."
+            ),
+        )
+ext = Extensions(lost_contact, household, ceiling)
+
 young = make_group(
     young_name,
     y_cost,
@@ -684,17 +737,40 @@ established = make_group(
 # Core outputs
 # ---------------------------------------------------------
 
-comparison = compare_groups(young, established, beta, horizon)
-decomposition = reversal_decomposition(young, established, beta, horizon)
-window = reversal_window(young, established, beta, horizon)
-threshold = exact_lambda_threshold(young, established, beta, horizon)
+# Extensions: mobility changes young voters' R^O persistence; the ceiling
+# changes established persistence everywhere; spillover scales R^D's future term.
+_eff = effective_groups(young, established, ext)
+young_org = _eff["young_org"]
+established = _eff["established"]
+h_mult = ext.household_multiplier
+
+comparison = compare_groups(young, established, beta, horizon, h_mult)
+decomposition = reversal_decomposition(young, established, beta, horizon, ext)
+window = reversal_window(young_org, established, beta, horizon)
+threshold = exact_lambda_threshold(young_org, established, beta, horizon)
 
 y_current = current_election_roi(young)
 e_current = current_election_roi(established)
-y_demo = democratic_roi(young, beta, horizon)
-e_demo = democratic_roi(established, beta, horizon)
-y_org = organizational_roi(young, lam, beta, horizon)
+y_demo = democratic_roi(young, beta, horizon, h_mult)
+e_demo = democratic_roi(established, beta, horizon, h_mult)
+y_org = organizational_roi(young_org, lam, beta, horizon)
 e_org = organizational_roi(established, lam, beta, horizon)
+
+if ext.active:
+    active = []
+    if ext.lost_contact_rate > 0:
+        active.append(f"mobility μ = {ext.lost_contact_rate:.2f}")
+    if ext.household_multiplier != 1:
+        active.append(f"spillover h = {ext.household_multiplier:.2f}")
+    if ext.established_persistence_ceiling is not None:
+        active.append(
+            f"ceiling on ρ_E = {ext.established_persistence_ceiling:.2f}"
+        )
+    st.warning(
+        "**Advanced extensions active (scenario variables):** "
+        + ", ".join(active)
+        + ". Results below are not the core model."
+    )
 
 
 tabs = st.tabs(
@@ -893,7 +969,7 @@ with tabs[2]:
         {
             "λ": lambdas,
             young.name: roi_curve(
-                young, lambdas.tolist(), beta, horizon
+                young_org, lambdas.tolist(), beta, horizon
             ),
             established.name: roi_curve(
                 established, lambdas.tolist(), beta, horizon
@@ -949,6 +1025,9 @@ with tabs[3]:
             mc = run_monte_carlo(
                 young_cost_mode="cpv_derived",
                 persistence_premium=delta,
+                lost_contact_rate=ext.lost_contact_rate,
+                household_multiplier=ext.household_multiplier,
+                established_persistence_ceiling=ext.established_persistence_ceiling,
                 **research_mc_specs_adjusted(cost_year),
                 young_support=y_support / 100.0,
                 general_support=e_support / 100.0,
@@ -1083,6 +1162,8 @@ with tabs[3]:
                 y_support / 100.0, e_support / 100.0,
                 float(beta), int(horizon), float(lam),
                 sweep_n, int(seed), cost_year,
+                (ext.lost_contact_rate, ext.household_multiplier,
+                 ext.established_persistence_ceiling),
             )
         appear = first_appearance(sweep, "lambda_crossing_rate")
         if appear is None:
@@ -1149,7 +1230,7 @@ with tabs[4]:
             young.cost,
             young.mobilization_effect,
             young.support_probability,
-            float(persistence),
+            float(persistence) * (1 - ext.lost_contact_rate),
         )
         for j, l in enumerate(lambda_grid):
             y_val = organizational_roi(
@@ -1193,10 +1274,10 @@ Its purpose is to show which assumptions drive the model's ranking.
         {
             "Future elections": horizons,
             young.name: [
-                democratic_roi(young, beta, h) for h in horizons
+                democratic_roi(young, beta, h, h_mult) for h in horizons
             ],
             established.name: [
-                democratic_roi(established, beta, h)
+                democratic_roi(established, beta, h, h_mult)
                 for h in horizons
             ],
         }
@@ -1380,6 +1461,22 @@ $S_g = 1/(1-\beta\rho_g)$. ∎
 which is why Version 2's common persistence draw could never produce an
 intertemporal reversal. If $a \ge 1$, young voters already win on current
 ROI and there is nothing to reverse.
+"""
+    )
+
+    st.subheader("Optional extensions (off by default)")
+    st.markdown(
+        r"""
+- **Mobility.** Young voters' effective internalization at election $t$ is
+  $\lambda(1-\mu)^t$, equivalent to using $\rho_Y(1-\mu)$ in $R^O$. $R^D$ is
+  unchanged. Proposition 1 holds with that substitution.
+- **Spillover.** $R^D_g = [m_g + h\sum_t \beta^t p_{g,t}]/c_g$ with $h \ge 1$
+  for both groups (household contagion mechanism: Nickerson 2008). No value is
+  taken from the paper.
+- **Ceiling.** $\rho_{E,\text{eff}} = \min(\rho_E, \text{ceiling})$, applied
+  after $\rho_Y = \min(\rho_E + \Delta, 0.99)$.
+
+All three are scenario variables, not estimates.
 """
     )
 
