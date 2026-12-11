@@ -403,7 +403,7 @@ else:
         "and are NOT a clean causal age comparison."
     )
     st.warning(
-        """
+        r"""
 **Cost-calibration caution.** The two cost inputs come from different
 studies, years and cost definitions. The youth cost is derived from a
 cost *per additional vote* in a 2006 practitioner synthesis (dollar year
